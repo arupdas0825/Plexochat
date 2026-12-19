@@ -125,26 +125,46 @@ Full rationale in [`Docs/architecture.md`](./Docs/architecture.md).
 
 ## 🏗️ Architecture Overview
 
-```
-┌────────────────────────┐                ┌─────────────────────────────────────────┐
-│     User A Browser     │  WSS (auth'd)  │              FastAPI Backend              │
-│  Local Translation       │◄──────────────►│  Verifies Firebase ID tokens               │
-│  Olm E2EE / Web Crypto     │               │  User Discovery · Connection State          │
-│  WebRTC (calls)              │             │  Encrypted Relay · Read Receipts · Presence   │
-└────────────────────────┘                │  WebRTC Signaling Only (no media)               │
-                                            └───────┬─────────────┬─────────────┬─────────┘
-┌────────────────────────┐                          │             │             │
-│     User B Browser     │  WSS (auth'd)             ▼             ▼             ▼
-│  Local Translation       │◄──────────────┐   ┌───────────┐ ┌────────────┐ ┌────────────┐
-│  Olm E2EE / Web Crypto     │              │   │ Firebase   │ │  MongoDB   │ │   Redis     │
-│  WebRTC (calls)              │            │   │ Auth       │ │  Atlas     │ │ (presence,  │
-└────────────────────────┘               │   └───────────┘ │(users,conns│ │ rate limits)│
-                                           │                 │ device keys│ └────────────┘
-                                           └─────────────────│ pending msg│
-                                                              └────────────┘
+```mermaid
+flowchart LR
+    A[Browser A] <-->|HTTPS and WSS| API[FastAPI]
+    B[Browser B] <-->|HTTPS and WSS| API
+    A <-->|WebRTC media| B
+    API -->|Verify ID tokens| F[Firebase Auth]
+    API -->|Users, connections and queued ciphertext| M[(MongoDB)]
+    API -->|Optional presence and pub/sub| R[(Redis)]
 ```
 
-The backend is deliberately narrow in scope: **verifying identity, user discovery, connection state, encrypted relay, presence, and WebRTC signaling** — nothing more. It never needs plaintext messages, plaintext media, or private encryption keys.
+The browsers encrypt messages locally. FastAPI relays ciphertext to connected recipients and queues undelivered messages in MongoDB. During calls, FastAPI exchanges signaling events while WebRTC carries the media.
+
+### Automated checks
+
+[GitHub Actions](../../actions/workflows/ci.yml) runs two jobs on pull requests to `main` and pushes to `main`. Open **Checks** on a pull request and expand the failed step to see its command and output.
+
+**Backend** • Python 3.12, MongoDB 7 and pytest. Use a fresh checkout without production credentials. From the repository root in Bash, start a disposable database and wait for it to accept connections before running pytest.
+
+```bash
+docker run -d --rm --name plexo-ci -p 127.0.0.1:27018:27017 mongo:7
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+ENVIRONMENT=development PLEXO_TEST_MONGO=1 python -m pytest tests -v
+docker stop plexo-ci
+```
+
+The opt-in pytest fixture targets only loopback port 27018 and removes the TLS CA option for that local client. Reserve this port for disposable data. Tests create users and modify conversations. Production database configuration stays unchanged.
+
+**Frontend** • Node.js 24. From the repository root, run the time-format script and check TypeScript types.
+
+```bash
+cd frontend
+node scripts/test-format-time.mjs
+npm ci
+npx tsc --noEmit
+```
+
+The time-format script contains its own formatter. These checks do not exercise the rendered chat UI.
 
 📄 Full data model, encryption design, and messaging architecture → [`Docs/architecture.md`](./Docs/architecture.md)
 
