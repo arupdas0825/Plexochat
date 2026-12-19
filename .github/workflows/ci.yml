@@ -17,13 +17,14 @@ jobs:
       mongo:
         image: mongo:7
         ports:
-          - 27017:27017
+          - 27018:27017
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       ENVIRONMENT: development
-      MONGODB_URI: mongodb://127.0.0.1:27017
+      PLEXO_TEST_MONGO: '1'
+      MONGODB_URI: mongodb://127.0.0.1:27018
     defaults:
       run:
         working-directory: backend
